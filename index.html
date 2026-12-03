@@ -707,6 +707,7 @@
 
     // PC Server & Data State
     let serverConnected = false;
+    let canDeletePhotos = false;
     let pollTimer = null;
     let allPhotos = [];
     let filteredPhotos = [];
@@ -923,7 +924,11 @@
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         serverConnected = true;
-        updateServerConnectionBadge('online', 'Máy chủ PC Live');
+        canDeletePhotos = Boolean(data.canDelete);
+        btnDeleteAllPrompt.classList.toggle('hidden', !canDeletePhotos);
+        btnDeleteSelectedPrompt.classList.toggle('hidden', !canDeletePhotos);
+        btnModalDelete.classList.toggle('hidden', !canDeletePhotos);
+        updateServerConnectionBadge('online', canDeletePhotos ? 'Máy chủ PC (Admin)' : 'Máy chủ PC Live');
         handlePhotosUpdated(Array.isArray(data.photos) ? data.photos : []);
       } catch (err) {
         serverConnected = false;
@@ -1309,7 +1314,7 @@
             <div class="flex items-center gap-1.5 pt-2 border-t border-slate-800/80">
               <button type="button" class="btn-card-view flex-1 py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition">Xem</button>
               <button type="button" class="btn-card-download py-1.5 px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 text-xs font-medium transition" title="Tải về (.jpg)">Tải</button>
-              <button type="button" class="btn-card-delete py-1.5 px-2.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 text-xs font-medium transition" title="Xóa ảnh">Xóa</button>
+              ${canDeletePhotos ? `<button type="button" class="btn-card-delete py-1.5 px-2.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 text-xs font-medium transition" title="Xóa ảnh">Xóa</button>` : ''}
             </div>
           </div>
         `;
@@ -1325,13 +1330,16 @@
 
         card.querySelector('.btn-card-view').addEventListener('click', () => openLightbox(idx));
         card.querySelector('.btn-card-download').addEventListener('click', () => downloadPhoto(photo));
-        card.querySelector('.btn-card-delete').addEventListener('click', () => {
-          openConfirmModal(
-            'Xóa ảnh khỏi máy chủ?',
-            `Bạn có chắc muốn xóa vĩnh viễn ảnh "${photo.filename}" khỏi máy chủ không?`,
-            () => deletePhotosByIds([photo.id])
-          );
-        });
+        const delBtn = card.querySelector('.btn-card-delete');
+        if (delBtn) {
+          delBtn.addEventListener('click', () => {
+            openConfirmModal(
+              'Xóa ảnh khỏi máy chủ?',
+              `Bạn có chắc muốn xóa vĩnh viễn ảnh "${photo.filename}" khỏi máy chủ không?`,
+              () => deletePhotosByIds([photo.id])
+            );
+          });
+        }
 
         galleryGrid.appendChild(card);
       });
