@@ -706,6 +706,7 @@
     let hasAttemptedInitialCamera = false;
 
     // PC Server & Data State
+    const isLocalAdmin = ['localhost', '127.0.0.1', '::1'].includes(window.location.hostname);
     let serverConnected = false;
     let canDeletePhotos = false;
     let pollTimer = null;
@@ -871,7 +872,7 @@
     // 4. ĐIỀU HƯỚNG TAB (#camera / #server)
     // =========================================================================
     function switchTab(tab, updateHash = true) {
-      activeTab = tab === 'server' ? 'server' : 'camera';
+      activeTab = (tab === 'server' && isLocalAdmin) ? 'server' : 'camera';
 
       if (updateHash) {
         const targetHash = `#${activeTab}`;
@@ -937,7 +938,27 @@
       }
     }
 
+    async function checkServerHealth() {
+      try {
+        const res = await fetch(`${getServerUrl()}/api/health`, { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        serverConnected = true;
+        updateServerConnectionBadge('online', 'Máy chủ PC Live');
+      } catch {
+        serverConnected = false;
+        updateServerConnectionBadge('local', 'Chưa kết nối máy chủ PC');
+      }
+    }
+
     function initPcServer() {
+      if (!isLocalAdmin) {
+        tabBtnServer.classList.add('hidden');
+        btnGoToServerQuick.classList.add('hidden');
+        checkServerHealth();
+        if (pollTimer) clearInterval(pollTimer);
+        pollTimer = setInterval(checkServerHealth, 5000);
+        return;
+      }
       syncPhotosFromServer(true);
       if (pollTimer) clearInterval(pollTimer);
       pollTimer = setInterval(() => syncPhotosFromServer(true), 3000);
@@ -1174,7 +1195,7 @@
           throw new Error(data.error || `HTTP ${res.status}`);
         }
 
-        await syncPhotosFromServer(true);
+        if (isLocalAdmin) await syncPhotosFromServer(true);
         setStatus(`Đã gửi ảnh "${filename}" (${photoData.sizeKB} KB) lên máy chủ thành công!`, 'success');
         showToast(`Đã lưu ${filename} lên máy chủ (${photoData.sizeKB} KB)`, 'success');
       } catch (err) {
