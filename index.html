@@ -280,6 +280,16 @@
       <!-- Nội dung chính của Server Dashboard -->
       <div id="serverDashboardContent" class="space-y-6">
 
+        <!-- Địa chỉ Máy chủ PC -->
+        <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+          <div class="text-xs font-semibold text-slate-300 shrink-0">Máy chủ PC:</div>
+          <input id="serverUrlInput" type="url" placeholder="https://....trycloudflare.com hoặc http://localhost:3000" class="flex-1 px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 focus:border-sky-500 focus:outline-none text-xs sm:text-sm text-slate-200" />
+          <div class="flex items-center gap-2">
+            <button id="btnSaveServerUrl" type="button" class="px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs sm:text-sm font-semibold transition">Kết nối</button>
+            <button id="btnCopyShareLink" type="button" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs sm:text-sm font-medium transition">Copy link chụp ảnh</button>
+          </div>
+        </div>
+
         <!-- 4 Thẻ Thống Kê Máy Chủ (Server Stats) -->
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <!-- Trạng thái máy chủ -->
@@ -569,12 +579,10 @@
   <div id="toastContainer" class="fixed bottom-4 right-4 z-[70] flex flex-col gap-2 max-w-xs w-full pointer-events-none"></div>
 
   <!-- ======================================================================= -->
-  <!-- LOGIC ỨNG DỤNG & FIREBASE REALTIME                                      -->
+  <!-- LOGIC ỨNG DỤNG & MÁY CHỦ PC (HTTP API)                                  -->
   <!-- ======================================================================= -->
   <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-    import { getFirestore, collection, addDoc, deleteDoc, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+    const DEFAULT_SERVER_URL = 'https://disciplines-public-max-united.trycloudflare.com';
 
     // =========================================================================
     // 1. DOM ELEMENTS
@@ -697,14 +705,11 @@
     let autoCaptureTimer = null;
     let hasAttemptedInitialCamera = false;
 
-    // Firebase & Data State
-    let db = null;
-    let auth = null;
-    let currentUser = null;
-    let useCloudStorage = false;
+    // PC Server & Data State
+    let serverConnected = false;
+    let pollTimer = null;
     let allPhotos = [];
     let filteredPhotos = [];
-    let localPhotos = [];
     let lastKnownPhotoCount = 0;
 
     // Server Dashboard State
@@ -715,12 +720,34 @@
     let serverPin = null; // null = chưa cài PIN, chuỗi 4 số = đang bật
     let isServerUnlocked = true;
 
-    let resolveServerReady = null;
-    const serverReadyPromise = new Promise((resolve) => {
-      resolveServerReady = resolve;
-    });
+    const serverUrlInput = document.getElementById('serverUrlInput');
+    const btnSaveServerUrl = document.getElementById('btnSaveServerUrl');
+    const btnCopyShareLink = document.getElementById('btnCopyShareLink');
 
-    const appId = typeof __app_id !== 'undefined' ? __app_id : 'camera-server-default';
+    function normalizeUrl(u) {
+      return String(u || '').trim().replace(/\/+$/, '');
+    }
+
+    function getServerUrl() {
+      const paramUrl = new URLSearchParams(window.location.search).get('server');
+      if (paramUrl) {
+        const clean = normalizeUrl(paramUrl);
+        localStorage.setItem('camera_server_url', clean);
+        return clean;
+      }
+      const saved = normalizeUrl(localStorage.getItem('camera_server_url'));
+      if (saved) return saved;
+      if (!window.location.hostname.endsWith('github.io') && window.location.protocol.startsWith('http')) {
+        return window.location.origin;
+      }
+      return DEFAULT_SERVER_URL;
+    }
+
+    function getPhotoSrc(photo) {
+      if (!photo) return '';
+      if (photo.dataUrl) return photo.dataUrl;
+      return `${getServerUrl()}${photo.imagePath || ''}`;
+    }
 
     // =========================================================================
     // 3. TIỆN ÍCH (HELPERS)
@@ -884,58 +911,31 @@
     }
 
     // =========================================================================
-    // 5. KHỞI TẠO FIREBASE & ĐỒNG BỘ REALTIME
+    // 5. KẾT NỐI MÁY CHỦ PC & ĐỒNG BỘ ẢNH
     // =========================================================================
-    async function initFirebaseServer() {
+    async function syncPhotosFromServer(silent = true) {
+      const baseUrl = getServerUrl();
+      if (serverUrlInput && document.activeElement !== serverUrlInput) {
+        serverUrlInput.value = baseUrl;
+      }
       try {
-        if (typeof __firebase_config === 'undefined') {
-          throw new Error('Không tìm thấy cấu hình Firebase');
-        }
-        const firebaseConfig = JSON.parse(__firebase_config);
-        const app = initializeApp(firebaseConfig);
-        auth = getAuth(app);
-        db = getFirestore(app);
-
-        // RULE 3: Đăng nhập trước mọi truy vấn Firestore
-        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-          const cred = await signInWithCustomToken(auth, __initial_auth_token);
-          currentUser = cred.user;
-        } else {
-          const cred = await signInAnonymously(auth);
-          currentUser = cred.user;
-        }
-
-        useCloudStorage = true;
-        updateServerConnectionBadge('online', 'Máy chủ Firebase Live');
-        subscribeToPhotos();
+        const res = await fetch(`${baseUrl}/api/photos`, { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        serverConnected = true;
+        updateServerConnectionBadge('online', 'Máy chủ PC Live');
+        handlePhotosUpdated(Array.isArray(data.photos) ? data.photos : []);
       } catch (err) {
-        console.warn('Chuyển sang chế độ lưu trữ cục bộ (Demo):', err);
-        useCloudStorage = false;
-        updateServerConnectionBadge('local', 'Chế độ cục bộ (Demo)');
-        handlePhotosUpdated([]);
-      } finally {
-        if (resolveServerReady) resolveServerReady();
+        serverConnected = false;
+        updateServerConnectionBadge('local', 'Chưa kết nối máy chủ PC');
+        if (!silent) showToast(`Không kết nối được máy chủ: ${baseUrl}`, 'error');
       }
     }
 
-    function subscribeToPhotos() {
-      if (!db || !currentUser) return;
-      // RULE 1 & RULE 2: Đường dẫn chuẩn, truy vấn đơn giản không dùng orderBy/where phức tạp
-      const photosRef = collection(db, 'artifacts', appId, 'public', 'data', 'photos');
-      onSnapshot(
-        photosRef,
-        (snapshot) => {
-          const items = [];
-          snapshot.forEach((docSnap) => {
-            items.push({ id: docSnap.id, ...docSnap.data() });
-          });
-          handlePhotosUpdated(items);
-        },
-        (error) => {
-          console.error('Lỗi đồng bộ máy chủ:', error);
-          showToast('Lỗi đồng bộ dữ liệu thời gian thực.', 'error');
-        }
-      );
+    function initPcServer() {
+      syncPhotosFromServer(true);
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = setInterval(() => syncPhotosFromServer(true), 3000);
     }
 
     function handlePhotosUpdated(items) {
@@ -1147,8 +1147,6 @@
       setStatus('Đang gửi ảnh lên máy chủ...', 'loading');
 
       try {
-        await serverReadyPromise;
-
         const filename = generateFilename();
         const record = {
           filename,
@@ -1161,15 +1159,17 @@
           createdAt: Date.now(),
         };
 
-        if (useCloudStorage && currentUser) {
-          const photosRef = collection(db, 'artifacts', appId, 'public', 'data', 'photos');
-          await addDoc(photosRef, record);
-        } else {
-          record.id = 'local-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
-          localPhotos.unshift(record);
-          handlePhotosUpdated([...localPhotos]);
+        const res = await fetch(`${getServerUrl()}/api/photos`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(record),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          throw new Error(data.error || `HTTP ${res.status}`);
         }
 
+        await syncPhotosFromServer(true);
         setStatus(`Đã gửi ảnh "${filename}" (${photoData.sizeKB} KB) lên máy chủ thành công!`, 'success');
         showToast(`Đã lưu ${filename} lên máy chủ (${photoData.sizeKB} KB)`, 'success');
       } catch (err) {
@@ -1278,7 +1278,7 @@
 
         card.innerHTML = `
           <div class="relative aspect-[4/3] bg-slate-950 overflow-hidden cursor-pointer photo-thumb">
-            <img src="${photo.dataUrl}" alt="${photo.filename || 'photo'}" loading="lazy" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+            <img src="${getPhotoSrc(photo)}" alt="${photo.filename || 'photo'}" loading="lazy" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
             ${
               isSelectMode
                 ? `<div class="absolute top-2.5 left-2.5 z-10 w-6 h-6 rounded-lg border-2 flex items-center justify-center ${
@@ -1351,29 +1351,42 @@
       btnDeleteSelectedPrompt.disabled = selectedIds.size === 0;
     }
 
-    function downloadPhoto(photo) {
-      if (!photo?.dataUrl) return;
-      const a = document.createElement('a');
-      a.href = photo.dataUrl;
-      a.download = photo.filename || 'camera-server-photo.jpg';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
+    async function downloadPhoto(photo) {
+      const src = getPhotoSrc(photo);
+      if (!src) return;
+      try {
+        let href = src;
+        let revoke = false;
+        if (!src.startsWith('data:')) {
+          const res = await fetch(src);
+          const blob = await res.blob();
+          href = URL.createObjectURL(blob);
+          revoke = true;
+        }
+        const a = document.createElement('a');
+        a.href = href;
+        a.download = photo.filename || 'camera-server-photo.jpg';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        if (revoke) setTimeout(() => URL.revokeObjectURL(href), 1000);
+      } catch (err) {
+        showToast('Tải ảnh thất bại.', 'error');
+      }
     }
 
     async function deletePhotosByIds(ids) {
       if (!ids || ids.length === 0) return;
       try {
-        if (useCloudStorage && currentUser) {
-          await Promise.all(
-            ids.map((id) => deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'photos', id)))
-          );
-        } else {
-          const idSet = new Set(ids);
-          localPhotos = localPhotos.filter((p) => !idSet.has(p.id));
-          handlePhotosUpdated([...localPhotos]);
-        }
+        const res = await fetch(`${getServerUrl()}/api/photos`, {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ids }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
 
+        await syncPhotosFromServer(true);
         ids.forEach((id) => selectedIds.delete(id));
         updateBulkBarUI();
         showToast(`Đã xóa ${ids.length} ảnh khỏi máy chủ.`, 'success');
@@ -1391,7 +1404,7 @@
 
       modalFilename.textContent = photo.filename || 'photo.jpg';
       modalTimestamp.textContent = formatDateTime(photo.createdAt);
-      modalImage.src = photo.dataUrl;
+      modalImage.src = getPhotoSrc(photo);
       modalRes.textContent = `${photo.width || 0} × ${photo.height || 0} px`;
       modalSize.textContent = `${photo.sizeKB || 0} KB`;
       modalCamera.textContent = photo.cameraType || 'Camera';
@@ -1472,9 +1485,31 @@
     searchInput.addEventListener('input', applyFilterAndRender);
     sortSelect.addEventListener('change', applyFilterAndRender);
 
-    btnRefreshSync.addEventListener('click', () => {
-      applyFilterAndRender();
-      showToast('Đã đồng bộ dữ liệu mới nhất từ máy chủ.', 'info');
+    btnRefreshSync.addEventListener('click', async () => {
+      await syncPhotosFromServer(false);
+      if (serverConnected) showToast('Đã đồng bộ dữ liệu mới nhất từ máy chủ PC.', 'info');
+    });
+
+    btnSaveServerUrl.addEventListener('click', async () => {
+      const clean = normalizeUrl(serverUrlInput.value);
+      if (!clean) {
+        showToast('Vui lòng nhập địa chỉ máy chủ hợp lệ.', 'error');
+        return;
+      }
+      localStorage.setItem('camera_server_url', clean);
+      await syncPhotosFromServer(false);
+      if (serverConnected) showToast('Đã kết nối máy chủ PC thành công!', 'success');
+    });
+
+    btnCopyShareLink.addEventListener('click', async () => {
+      const base = getServerUrl();
+      const shareUrl = `${window.location.origin}${window.location.pathname}?server=${encodeURIComponent(base)}`;
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        showToast('Đã copy link chụp ảnh để gửi cho người khác!', 'success');
+      } catch {
+        prompt('Copy link này gửi cho người chụp:', shareUrl);
+      }
     });
 
     btnToggleSelectMode.addEventListener('click', () => {
@@ -1625,7 +1660,7 @@
 
     // Khởi chạy ứng dụng
     window.addEventListener('DOMContentLoaded', () => {
-      initFirebaseServer();
+      initPcServer();
       const initialHash = window.location.hash.replace('#', '');
       switchTab(initialHash === 'server' ? 'server' : 'camera', false);
     });
