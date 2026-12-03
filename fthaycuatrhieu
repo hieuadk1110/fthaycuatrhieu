@@ -1,0 +1,1634 @@
+<!DOCTYPE html>
+<html lang="vi" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Camera Server - Chụp Ảnh & Máy Chủ Quản Lý Ảnh</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    /* Hiệu ứng chớp flash nhẹ khi chụp ảnh */
+    @keyframes cameraFlash {
+      0% { opacity: 0.92; }
+      100% { opacity: 0; }
+    }
+    .flash-active {
+      animation: cameraFlash 0.35s ease-out forwards;
+    }
+    /* Lật gương cho camera trước */
+    .mirror-video {
+      transform: scaleX(-1);
+    }
+    /* Thanh cuộn tinh tế cho Dark Mode */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #020617;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #475569;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 font-sans min-h-screen flex flex-col antialiased selection:bg-sky-500/30 selection:text-sky-200 overflow-x-hidden">
+
+  <!-- ======================================================================= -->
+  <!-- THANH ĐIỀU HƯỚNG CHÍNH (HEADER & TABS)                                   -->
+  <!-- ======================================================================= -->
+  <header class="sticky top-0 z-30 bg-slate-900/85 backdrop-blur-md border-b border-slate-800">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-col md:flex-row items-center justify-between gap-3">
+      <!-- Logo & Tên ứng dụng -->
+      <div class="flex items-center justify-between w-full md:w-auto gap-3">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-sky-500/20 shrink-0">
+            <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+              <circle cx="12" cy="13" r="3" />
+            </svg>
+          </div>
+          <div>
+            <h1 class="text-base sm:text-lg font-bold tracking-tight text-white leading-tight">Camera Server</h1>
+            <p class="text-xs text-slate-400">Chụp Ảnh & Máy Chủ Quản Lý Ảnh</p>
+          </div>
+        </div>
+
+        <!-- Trạng thái kết nối máy chủ (Mobile) -->
+        <div class="flex md:hidden items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-800/90 border border-slate-700 text-[11px] font-medium text-slate-300">
+          <span id="serverDotMobile" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+          <span id="serverTextMobile">Đang kết nối...</span>
+        </div>
+      </div>
+
+      <!-- Thanh chuyển đổi 2 giao diện: #camera và #server -->
+      <nav class="flex items-center bg-slate-950/90 p-1 rounded-xl border border-slate-800 w-full md:w-auto" aria-label="Điều hướng chính">
+        <button id="tabBtnCamera" type="button" class="flex-1 md:flex-none inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all bg-sky-500 text-slate-950 shadow-md shadow-sky-500/20">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+            <circle cx="12" cy="13" r="3" />
+          </svg>
+          <span>Chụp Ảnh (Client)</span>
+        </button>
+
+        <button id="tabBtnServer" type="button" class="flex-1 md:flex-none inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all text-slate-400 hover:text-white">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01" />
+          </svg>
+          <span>Máy Chủ Xem Ảnh</span>
+          <span id="navPhotoBadge" class="px-2 py-0.5 rounded-full bg-slate-800 text-sky-300 text-xs font-bold min-w-[24px] text-center">0</span>
+          <span id="navNewDot" class="hidden w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+        </button>
+      </nav>
+
+      <!-- Trạng thái kết nối máy chủ (Desktop) -->
+      <div class="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-800/90 border border-slate-700 text-xs font-medium text-slate-300">
+        <span id="serverDotDesktop" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+        <span id="serverTextDesktop">Đang kết nối máy chủ...</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- ======================================================================= -->
+  <!-- NỘI DUNG CHÍNH                                                          -->
+  <!-- ======================================================================= -->
+  <main class="flex-1 max-w-6xl w-full mx-auto px-4 py-6">
+
+    <!-- ===================================================================== -->
+    <!-- GIAO DIỆN 1: CHỤP ẢNH (CLIENT)                                        -->
+    <!-- ===================================================================== -->
+    <section id="viewCamera" class="space-y-6">
+      <!-- Thanh trạng thái Client -->
+      <div id="statusBanner" class="flex items-center gap-3 px-4 py-3 rounded-xl bg-slate-900 border border-slate-800 text-sm text-slate-300 transition-all duration-300">
+        <div id="statusIcon" class="shrink-0 text-sky-400">
+          <svg class="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+          </svg>
+        </div>
+        <p id="statusMessage" class="flex-1 leading-relaxed">Đang yêu cầu quyền truy cập máy ảnh...</p>
+        <button id="btnGoToServerQuick" type="button" class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-sky-300 transition shrink-0">
+          <span>Xem trên Máy chủ</span>
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Khung Camera chính -->
+      <div class="bg-slate-900/75 border border-slate-800 rounded-2xl p-4 sm:p-6 shadow-2xl">
+        <div id="cameraFrame" class="relative w-full aspect-[4/3] sm:aspect-video bg-slate-950 rounded-xl overflow-hidden border border-slate-800 flex items-center justify-center group">
+          <!-- Video Stream -->
+          <video id="videoPreview" autoplay playsinline muted class="w-full h-full object-cover hidden cursor-pointer" title="Chạm vào khung hình để chụp và gửi ảnh ngay"></video>
+
+          <!-- Lớp hiệu ứng chớp Flash -->
+          <div id="flashOverlay" class="pointer-events-none absolute inset-0 bg-white opacity-0 z-20"></div>
+
+          <!-- Nhãn LIVE -->
+          <div id="liveBadge" class="hidden absolute top-3 left-3 z-10 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-950/75 backdrop-blur-sm border border-slate-700/70 text-xs font-semibold text-emerald-400 pointer-events-none">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+            <span>TRỰC TIẾP</span>
+          </div>
+
+          <!-- Nhãn loại Camera đang dùng -->
+          <div id="facingBadge" class="hidden absolute top-3 right-3 z-10 px-2.5 py-1 rounded-full bg-slate-950/75 backdrop-blur-sm border border-slate-700/70 text-xs font-medium text-slate-300 pointer-events-none">
+            Camera trước
+          </div>
+
+          <!-- Gợi ý chạm để chụp -->
+          <div id="tapHintBadge" class="hidden absolute bottom-3 left-1/2 -translate-x-1/2 z-10 px-3.5 py-1.5 rounded-full bg-slate-950/70 backdrop-blur-sm border border-slate-700/60 text-xs font-medium text-slate-200 pointer-events-none opacity-85 group-hover:opacity-100 transition">
+            Chạm vào khung hình để chụp & gửi ngay
+          </div>
+
+          <!-- Màn hình chờ / Xin cấp quyền máy ảnh -->
+          <div id="cameraOverlay" class="absolute inset-0 z-10 flex flex-col items-center justify-center p-6 text-center bg-slate-950/90 backdrop-blur-sm">
+            <div class="w-16 h-16 rounded-2xl bg-slate-800/80 border border-slate-700 flex items-center justify-center mb-4 text-sky-400">
+              <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
+              </svg>
+            </div>
+            <h2 id="overlayTitle" class="text-lg font-bold text-white mb-1.5">Cần cấp quyền truy cập máy ảnh</h2>
+            <p id="overlayDesc" class="text-sm text-slate-400 max-w-md mb-5 leading-relaxed">
+              Vui lòng nhấn <strong>"Cho phép"</strong> trên trình duyệt để hệ thống tự động chụp và gửi ảnh lên máy chủ ngay lập tức.
+            </p>
+            <div class="flex flex-wrap items-center justify-center gap-3">
+              <button id="btnRequestCamera" type="button" class="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-sky-500 hover:bg-sky-400 active:scale-95 text-slate-950 font-bold text-sm sm:text-base transition shadow-lg shadow-sky-500/25">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                  <circle cx="12" cy="13" r="3" />
+                </svg>
+                <span>Cho phép máy ảnh & Chụp ngay</span>
+              </button>
+
+              <label for="fileFallbackInput" class="cursor-pointer inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium text-sm transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                </svg>
+                <span>Tải ảnh từ thiết bị</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Thanh điều khiển Camera -->
+        <div class="mt-5 flex flex-col lg:flex-row items-center justify-between gap-4">
+          <!-- Nhóm nút phụ -->
+          <div class="flex flex-wrap items-center justify-center lg:justify-start gap-2.5">
+            <button id="btnAutoCapture" type="button" class="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-sm font-medium transition">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+              </svg>
+              <span id="autoCaptureLabel">Tự động chụp: Bật</span>
+            </button>
+
+            <button id="btnToggleCamera" type="button" class="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-sm font-medium transition">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
+              </svg>
+              <span id="toggleCameraLabel">Tắt camera</span>
+            </button>
+
+            <button id="btnSwitchCamera" type="button" disabled class="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed border border-slate-700 text-slate-200 text-sm font-medium transition">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+              </svg>
+              <span>Đổi camera</span>
+            </button>
+
+            <button id="btnMirror" type="button" disabled class="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed border border-slate-700 text-slate-200 text-sm font-medium transition">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+              </svg>
+              <span id="mirrorLabel">Gương: Bật</span>
+            </button>
+          </div>
+
+          <!-- Nút chính: Chụp thêm ảnh -->
+          <div class="w-full lg:w-auto flex justify-center">
+            <button id="btnCapture" type="button" disabled class="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-6 py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 disabled:from-slate-700 disabled:to-slate-700 disabled:text-slate-400 disabled:cursor-not-allowed active:scale-[0.98] text-slate-950 font-bold text-base shadow-lg shadow-emerald-500/20 transition">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="9" />
+                <circle cx="12" cy="12" r="4" fill="currentColor" />
+              </svg>
+              <span id="captureBtnText">Chụp thêm ảnh</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Phương án dự phòng tải ảnh từ thiết bị -->
+        <div class="mt-4 pt-4 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+          <span>Thiết bị không có webcam hoặc muốn gửi ảnh có sẵn?</span>
+          <label for="fileFallbackInput" class="cursor-pointer inline-flex items-center gap-1.5 text-sky-400 hover:text-sky-300 font-semibold transition">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+            </svg>
+            <span>Tải ảnh từ thiết bị lên máy chủ</span>
+          </label>
+          <input id="fileFallbackInput" type="file" accept="image/*" capture="environment" class="hidden" />
+        </div>
+
+        <!-- Canvas ẩn để nén ảnh -->
+        <canvas id="captureCanvas" class="hidden"></canvas>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- GIAO DIỆN 2: MÁY CHỦ XEM ẢNH (SERVER DASHBOARD)                       -->
+    <!-- ===================================================================== -->
+    <section id="viewServer" class="hidden space-y-6">
+
+      <!-- Màn hình khóa PIN (chỉ hiện khi người dùng đã đặt PIN và đang khóa) -->
+      <div id="pinLockScreen" class="hidden max-w-md mx-auto my-12 bg-slate-900 border border-slate-800 rounded-2xl p-6 sm:p-8 text-center shadow-2xl space-y-5">
+        <div class="w-16 h-16 mx-auto rounded-2xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400">
+          <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+          </svg>
+        </div>
+        <div>
+          <h2 class="text-xl font-bold text-white">Máy Chủ Đang Được Bảo Vệ</h2>
+          <p class="text-sm text-slate-400 mt-1">Nhập mã PIN 4 số để truy cập kho ảnh máy chủ.</p>
+        </div>
+        <div class="space-y-3">
+          <input id="pinUnlockInput" type="password" inputmode="numeric" maxlength="4" placeholder="••••" class="w-full text-center text-2xl tracking-[0.6em] font-bold px-4 py-3 rounded-xl bg-slate-950 border border-slate-700 focus:border-sky-500 focus:outline-none text-white" />
+          <p id="pinUnlockError" class="hidden text-xs text-rose-400 font-medium">Mã PIN không chính xác. Vui lòng thử lại.</p>
+          <button id="btnUnlockServer" type="button" class="w-full py-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm transition">
+            Mở khóa Máy chủ
+          </button>
+        </div>
+      </div>
+
+      <!-- Nội dung chính của Server Dashboard -->
+      <div id="serverDashboardContent" class="space-y-6">
+
+        <!-- 4 Thẻ Thống Kê Máy Chủ (Server Stats) -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <!-- Trạng thái máy chủ -->
+          <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 flex items-center gap-4">
+            <div class="w-12 h-12 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
+              <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2" />
+              </svg>
+            </div>
+            <div class="min-w-0">
+              <p class="text-xs text-slate-400 font-medium">Trạng thái máy chủ</p>
+              <div class="flex items-center gap-2 mt-1">
+                <span id="statServerDot" class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
+                <p id="statServerStatus" class="text-sm font-bold text-emerald-400 truncate">Live Realtime</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tổng số ảnh -->
+          <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 flex items-center gap-4">
+            <div class="w-12 h-12 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400 shrink-0">
+              <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+              </svg>
+            </div>
+            <div class="min-w-0">
+              <p class="text-xs text-slate-400 font-medium">Tổng số ảnh đã lưu</p>
+              <p id="statTotalPhotos" class="text-xl font-extrabold text-white mt-0.5">0</p>
+            </div>
+          </div>
+
+          <!-- Tổng dung lượng -->
+          <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 flex items-center gap-4">
+            <div class="w-12 h-12 rounded-xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-400 shrink-0">
+              <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4" />
+              </svg>
+            </div>
+            <div class="min-w-0">
+              <p class="text-xs text-slate-400 font-medium">Tổng dung lượng</p>
+              <p id="statTotalStorage" class="text-xl font-extrabold text-white mt-0.5">0 KB</p>
+            </div>
+          </div>
+
+          <!-- Thời gian nhận ảnh gần nhất -->
+          <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 flex items-center gap-4">
+            <div class="w-12 h-12 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
+              <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+            </div>
+            <div class="min-w-0">
+              <p class="text-xs text-slate-400 font-medium">Nhận ảnh gần nhất</p>
+              <p id="statLastReceived" class="text-sm font-bold text-white mt-1 truncate">Chưa có dữ liệu</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Thanh công cụ quản lý máy chủ -->
+        <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 space-y-3">
+          <div class="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+            <!-- Tìm kiếm & Sắp xếp -->
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 flex-1">
+              <div class="relative flex-1">
+                <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                </svg>
+                <input id="searchInput" type="text" placeholder="Tìm theo tên ảnh, thiết bị, camera..." class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 focus:border-sky-500 focus:outline-none text-sm text-slate-100 placeholder-slate-500 transition" />
+              </div>
+
+              <select id="sortSelect" class="px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 focus:border-sky-500 focus:outline-none text-sm text-slate-200 cursor-pointer">
+                <option value="newest">Sắp xếp: Mới nhất</option>
+                <option value="oldest">Sắp xếp: Cũ nhất</option>
+              </select>
+            </div>
+
+            <!-- Các nút hành động quản trị -->
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="btnRefreshSync" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs sm:text-sm font-medium transition" title="Làm mới đồng bộ">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                </svg>
+                <span>Làm mới</span>
+              </button>
+
+              <button id="btnToggleSelectMode" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs sm:text-sm font-medium transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                <span id="selectModeLabel">Chọn nhiều</span>
+              </button>
+
+              <button id="btnPinSettings" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs sm:text-sm font-medium transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                </svg>
+                <span id="pinBtnLabel">Khóa PIN: Tắt</span>
+              </button>
+
+              <button id="btnDeleteAllPrompt" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-400 text-xs sm:text-sm font-medium transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                </svg>
+                <span>Xóa tất cả</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Thanh hành động khi đang bật chế độ Chọn nhiều -->
+          <div id="bulkActionBar" class="hidden pt-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3 text-sm">
+              <span class="text-slate-300">Đã chọn: <strong id="selectedCountText" class="text-sky-400">0</strong> ảnh</span>
+              <button id="btnSelectAllVisible" type="button" class="text-xs text-sky-400 hover:text-sky-300 font-medium underline">Chọn tất cả</button>
+              <button id="btnDeselectAll" type="button" class="text-xs text-slate-400 hover:text-slate-200 font-medium underline">Bỏ chọn</button>
+            </div>
+            <div class="flex items-center gap-2">
+              <button id="btnDownloadSelected" type="button" disabled class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 text-xs font-bold transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                </svg>
+                <span>Tải ảnh đã chọn</span>
+              </button>
+              <button id="btnDeleteSelectedPrompt" type="button" disabled class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                </svg>
+                <span>Xóa ảnh đã chọn</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Trạng thái đang tải thư viện -->
+        <div id="galleryLoading" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+          <div class="h-64 rounded-2xl bg-slate-900 border border-slate-800 animate-pulse"></div>
+          <div class="h-64 rounded-2xl bg-slate-900 border border-slate-800 animate-pulse"></div>
+          <div class="h-64 rounded-2xl bg-slate-900 border border-slate-800 animate-pulse hidden md:block"></div>
+          <div class="h-64 rounded-2xl bg-slate-900 border border-slate-800 animate-pulse hidden lg:block"></div>
+        </div>
+
+        <!-- Trạng thái trống -->
+        <div id="galleryEmpty" class="hidden flex-col items-center justify-center py-16 px-4 rounded-2xl bg-slate-900/50 border border-dashed border-slate-800 text-center">
+          <div class="w-16 h-16 rounded-2xl bg-slate-800/80 flex items-center justify-center text-slate-500 mb-3">
+            <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
+          </div>
+          <p id="galleryEmptyTitle" class="text-slate-200 font-semibold text-base">Chưa có ảnh nào trên máy chủ</p>
+          <p id="galleryEmptyDesc" class="text-xs text-slate-400 mt-1 max-w-sm">Chuyển sang tab "Chụp Ảnh (Client)" để tự động chụp và gửi ảnh lên máy chủ theo thời gian thực.</p>
+        </div>
+
+        <!-- Lưới hiển thị ảnh (Responsive Gallery Grid) -->
+        <div id="galleryGrid" class="hidden grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ======================================================================= -->
+  <!-- LIGHTBOX MODAL XEM PHÓNG TO ẢNH                                         -->
+  <!-- ======================================================================= -->
+  <div id="lightboxModal" class="hidden fixed inset-0 z-50 bg-slate-950/92 backdrop-blur-md flex items-center justify-center p-3 sm:p-5">
+    <div class="relative w-full max-w-4xl bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl flex flex-col max-h-[94vh]">
+      <!-- Header modal -->
+      <div class="flex items-center justify-between px-4 py-3 border-b border-slate-800 gap-3">
+        <div class="min-w-0">
+          <h3 id="modalFilename" class="text-sm sm:text-base font-bold text-white truncate">photo.jpg</h3>
+          <p id="modalTimestamp" class="text-xs text-slate-400">---</p>
+        </div>
+        <button id="btnCloseModal" type="button" class="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition shrink-0" aria-label="Đóng">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Khu vực ảnh + Nút chuyển Trước / Sau -->
+      <div class="relative flex-1 bg-slate-950 flex items-center justify-center overflow-hidden p-3 min-h-[260px]">
+        <button id="btnPrevPhoto" type="button" class="absolute left-3 top-1/2 -translate-y-1/2 z-10 p-2.5 rounded-full bg-slate-900/80 hover:bg-slate-800 border border-slate-700 text-white transition shadow-lg" title="Ảnh trước">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
+          </svg>
+        </button>
+
+        <img id="modalImage" src="" alt="Ảnh phóng to" class="max-w-full max-h-[58vh] object-contain rounded-lg shadow-xl" />
+
+        <button id="btnNextPhoto" type="button" class="absolute right-3 top-1/2 -translate-y-1/2 z-10 p-2.5 rounded-full bg-slate-900/80 hover:bg-slate-800 border border-slate-700 text-white transition shadow-lg" title="Ảnh tiếp theo">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Thông số kỹ thuật từ máy chủ -->
+      <div class="px-4 py-3 bg-slate-900/95 border-t border-slate-800 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+        <div class="bg-slate-950/70 rounded-lg px-3 py-2 border border-slate-800/80">
+          <span class="text-slate-400 block">Độ phân giải</span>
+          <strong id="modalRes" class="text-slate-100">---</strong>
+        </div>
+        <div class="bg-slate-950/70 rounded-lg px-3 py-2 border border-slate-800/80">
+          <span class="text-slate-400 block">Dung lượng</span>
+          <strong id="modalSize" class="text-slate-100">---</strong>
+        </div>
+        <div class="bg-slate-950/70 rounded-lg px-3 py-2 border border-slate-800/80">
+          <span class="text-slate-400 block">Nguồn / Camera</span>
+          <strong id="modalCamera" class="text-slate-100 truncate block">---</strong>
+        </div>
+        <div class="bg-slate-950/70 rounded-lg px-3 py-2 border border-slate-800/80">
+          <span class="text-slate-400 block">Thiết bị</span>
+          <strong id="modalDevice" class="text-slate-100 truncate block">---</strong>
+        </div>
+      </div>
+
+      <!-- Footer nút hành động -->
+      <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-t border-slate-800 bg-slate-900">
+        <button id="btnModalDelete" type="button" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-400 text-sm font-semibold transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+          </svg>
+          <span>Xóa ảnh</span>
+        </button>
+
+        <button id="btnModalDownload" type="button" class="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-sm font-bold transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+          </svg>
+          <span>Tải về (.jpg)</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================================= -->
+  <!-- MODAL XÁC NHẬN TÙY CHỈNH (THAY THẾ window.confirm)                      -->
+  <!-- ======================================================================= -->
+  <div id="confirmModal" class="hidden fixed inset-0 z-[60] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-sm bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl space-y-4">
+      <div class="flex items-center gap-3 text-rose-400">
+        <div class="w-10 h-10 rounded-full bg-rose-500/15 flex items-center justify-center shrink-0">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+          </svg>
+        </div>
+        <h3 id="confirmTitle" class="text-base font-bold text-white">Xác nhận xóa?</h3>
+      </div>
+      <p id="confirmMessage" class="text-sm text-slate-400 leading-relaxed">Hành động này không thể hoàn tác.</p>
+      <div class="flex items-center justify-end gap-2.5 pt-2">
+        <button id="btnConfirmCancel" type="button" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-medium transition">
+          Hủy bỏ
+        </button>
+        <button id="btnConfirmOk" type="button" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-semibold transition">
+          Xác nhận xóa
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================================= -->
+  <!-- MODAL CÀI ĐẶT KHÓA PIN 4 SỐ                                             -->
+  <!-- ======================================================================= -->
+  <div id="pinSettingsModal" class="hidden fixed inset-0 z-[60] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-sm bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-white">Bảo vệ Máy Chủ bằng PIN 4 số</h3>
+        <button id="btnClosePinModal" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+      <p id="pinModalDesc" class="text-xs text-slate-400 leading-relaxed">
+        Nhập 4 chữ số để bật khóa bảo vệ trang Máy Chủ Xem Ảnh. Khi chuyển sang tab Máy Chủ, hệ thống sẽ yêu cầu mã PIN này.
+      </p>
+      <input id="pinSetupInput" type="password" inputmode="numeric" maxlength="4" placeholder="Nhập 4 số (VD: 1234)" class="w-full text-center text-xl tracking-[0.4em] font-bold px-4 py-3 rounded-xl bg-slate-950 border border-slate-700 focus:border-sky-500 focus:outline-none text-white" />
+      <p id="pinSetupError" class="hidden text-xs text-rose-400 font-medium">Vui lòng nhập đúng 4 chữ số.</p>
+      <div class="flex items-center justify-end gap-2 pt-2">
+        <button id="btnDisablePin" type="button" class="hidden px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-rose-400 text-xs font-semibold transition mr-auto">
+          Tắt khóa PIN
+        </button>
+        <button id="btnSavePin" type="button" class="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-sm font-bold transition">
+          Lưu & Bật khóa
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification Container -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-[70] flex flex-col gap-2 max-w-xs w-full pointer-events-none"></div>
+
+  <!-- ======================================================================= -->
+  <!-- LOGIC ỨNG DỤNG & FIREBASE REALTIME                                      -->
+  <!-- ======================================================================= -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, collection, addDoc, deleteDoc, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    // =========================================================================
+    // 1. DOM ELEMENTS
+    // =========================================================================
+    const tabBtnCamera = document.getElementById('tabBtnCamera');
+    const tabBtnServer = document.getElementById('tabBtnServer');
+    const viewCamera = document.getElementById('viewCamera');
+    const viewServer = document.getElementById('viewServer');
+    const navPhotoBadge = document.getElementById('navPhotoBadge');
+    const navNewDot = document.getElementById('navNewDot');
+    const btnGoToServerQuick = document.getElementById('btnGoToServerQuick');
+
+    const serverDotMobile = document.getElementById('serverDotMobile');
+    const serverTextMobile = document.getElementById('serverTextMobile');
+    const serverDotDesktop = document.getElementById('serverDotDesktop');
+    const serverTextDesktop = document.getElementById('serverTextDesktop');
+
+    // Camera Client Elements
+    const statusBanner = document.getElementById('statusBanner');
+    const statusIcon = document.getElementById('statusIcon');
+    const statusMessage = document.getElementById('statusMessage');
+    const videoPreview = document.getElementById('videoPreview');
+    const captureCanvas = document.getElementById('captureCanvas');
+    const flashOverlay = document.getElementById('flashOverlay');
+    const liveBadge = document.getElementById('liveBadge');
+    const facingBadge = document.getElementById('facingBadge');
+    const tapHintBadge = document.getElementById('tapHintBadge');
+    const cameraOverlay = document.getElementById('cameraOverlay');
+    const overlayTitle = document.getElementById('overlayTitle');
+    const overlayDesc = document.getElementById('overlayDesc');
+    const btnRequestCamera = document.getElementById('btnRequestCamera');
+    const btnAutoCapture = document.getElementById('btnAutoCapture');
+    const autoCaptureLabel = document.getElementById('autoCaptureLabel');
+    const btnToggleCamera = document.getElementById('btnToggleCamera');
+    const toggleCameraLabel = document.getElementById('toggleCameraLabel');
+    const btnSwitchCamera = document.getElementById('btnSwitchCamera');
+    const btnMirror = document.getElementById('btnMirror');
+    const mirrorLabel = document.getElementById('mirrorLabel');
+    const btnCapture = document.getElementById('btnCapture');
+    const captureBtnText = document.getElementById('captureBtnText');
+    const fileFallbackInput = document.getElementById('fileFallbackInput');
+
+    // Server Dashboard Elements
+    const pinLockScreen = document.getElementById('pinLockScreen');
+    const serverDashboardContent = document.getElementById('serverDashboardContent');
+    const pinUnlockInput = document.getElementById('pinUnlockInput');
+    const pinUnlockError = document.getElementById('pinUnlockError');
+    const btnUnlockServer = document.getElementById('btnUnlockServer');
+
+    const statServerDot = document.getElementById('statServerDot');
+    const statServerStatus = document.getElementById('statServerStatus');
+    const statTotalPhotos = document.getElementById('statTotalPhotos');
+    const statTotalStorage = document.getElementById('statTotalStorage');
+    const statLastReceived = document.getElementById('statLastReceived');
+
+    const searchInput = document.getElementById('searchInput');
+    const sortSelect = document.getElementById('sortSelect');
+    const btnRefreshSync = document.getElementById('btnRefreshSync');
+    const btnToggleSelectMode = document.getElementById('btnToggleSelectMode');
+    const selectModeLabel = document.getElementById('selectModeLabel');
+    const btnPinSettings = document.getElementById('btnPinSettings');
+    const pinBtnLabel = document.getElementById('pinBtnLabel');
+    const btnDeleteAllPrompt = document.getElementById('btnDeleteAllPrompt');
+
+    const bulkActionBar = document.getElementById('bulkActionBar');
+    const selectedCountText = document.getElementById('selectedCountText');
+    const btnSelectAllVisible = document.getElementById('btnSelectAllVisible');
+    const btnDeselectAll = document.getElementById('btnDeselectAll');
+    const btnDownloadSelected = document.getElementById('btnDownloadSelected');
+    const btnDeleteSelectedPrompt = document.getElementById('btnDeleteSelectedPrompt');
+
+    const galleryLoading = document.getElementById('galleryLoading');
+    const galleryEmpty = document.getElementById('galleryEmpty');
+    const galleryEmptyTitle = document.getElementById('galleryEmptyTitle');
+    const galleryEmptyDesc = document.getElementById('galleryEmptyDesc');
+    const galleryGrid = document.getElementById('galleryGrid');
+
+    // Lightbox Modal Elements
+    const lightboxModal = document.getElementById('lightboxModal');
+    const modalFilename = document.getElementById('modalFilename');
+    const modalTimestamp = document.getElementById('modalTimestamp');
+    const modalImage = document.getElementById('modalImage');
+    const modalRes = document.getElementById('modalRes');
+    const modalSize = document.getElementById('modalSize');
+    const modalCamera = document.getElementById('modalCamera');
+    const modalDevice = document.getElementById('modalDevice');
+    const btnCloseModal = document.getElementById('btnCloseModal');
+    const btnPrevPhoto = document.getElementById('btnPrevPhoto');
+    const btnNextPhoto = document.getElementById('btnNextPhoto');
+    const btnModalDownload = document.getElementById('btnModalDownload');
+    const btnModalDelete = document.getElementById('btnModalDelete');
+
+    // Confirm Modal Elements
+    const confirmModal = document.getElementById('confirmModal');
+    const confirmTitle = document.getElementById('confirmTitle');
+    const confirmMessage = document.getElementById('confirmMessage');
+    const btnConfirmCancel = document.getElementById('btnConfirmCancel');
+    const btnConfirmOk = document.getElementById('btnConfirmOk');
+
+    // PIN Settings Modal Elements
+    const pinSettingsModal = document.getElementById('pinSettingsModal');
+    const btnClosePinModal = document.getElementById('btnClosePinModal');
+    const pinSetupInput = document.getElementById('pinSetupInput');
+    const pinSetupError = document.getElementById('pinSetupError');
+    const btnDisablePin = document.getElementById('btnDisablePin');
+    const btnSavePin = document.getElementById('btnSavePin');
+
+    const toastContainer = document.getElementById('toastContainer');
+
+    // =========================================================================
+    // 2. TRẠNG THÁI ỨNG DỤNG (STATE)
+    // =========================================================================
+    let activeTab = 'camera'; // 'camera' | 'server'
+    let mediaStream = null;
+    let isCameraActive = false;
+    let facingMode = 'user'; // 'user' | 'environment'
+    let isMirrored = true;
+    let autoCaptureEnabled = true;
+    let isUploading = false;
+    let autoCaptureTimer = null;
+    let hasAttemptedInitialCamera = false;
+
+    // Firebase & Data State
+    let db = null;
+    let auth = null;
+    let currentUser = null;
+    let useCloudStorage = false;
+    let allPhotos = [];
+    let filteredPhotos = [];
+    let localPhotos = [];
+    let lastKnownPhotoCount = 0;
+
+    // Server Dashboard State
+    let isSelectMode = false;
+    let selectedIds = new Set();
+    let currentLightboxIndex = -1;
+    let confirmCallback = null;
+    let serverPin = null; // null = chưa cài PIN, chuỗi 4 số = đang bật
+    let isServerUnlocked = true;
+
+    let resolveServerReady = null;
+    const serverReadyPromise = new Promise((resolve) => {
+      resolveServerReady = resolve;
+    });
+
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'camera-server-default';
+
+    // =========================================================================
+    // 3. TIỆN ÍCH (HELPERS)
+    // =========================================================================
+    function showToast(message, type = 'info') {
+      const colors = {
+        success: 'bg-emerald-950/95 border-emerald-500/50 text-emerald-200',
+        error: 'bg-rose-950/95 border-rose-500/50 text-rose-200',
+        info: 'bg-slate-900/95 border-sky-500/50 text-sky-200',
+      };
+      const toast = document.createElement('div');
+      toast.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-xl text-xs sm:text-sm font-medium backdrop-blur-md transition-all duration-300 translate-y-2 opacity-0 ${colors[type] || colors.info}`;
+      toast.textContent = message;
+      toastContainer.appendChild(toast);
+
+      requestAnimationFrame(() => {
+        toast.classList.remove('translate-y-2', 'opacity-0');
+      });
+
+      setTimeout(() => {
+        toast.classList.add('translate-y-2', 'opacity-0');
+        setTimeout(() => toast.remove(), 300);
+      }, 3400);
+    }
+
+    function setStatus(message, type = 'info') {
+      statusMessage.textContent = message;
+      statusBanner.className = 'flex items-center gap-3 px-4 py-3 rounded-xl border text-sm transition-all duration-300';
+
+      if (type === 'success') {
+        statusBanner.classList.add('bg-emerald-950/40', 'border-emerald-500/40', 'text-emerald-200');
+        statusIcon.className = 'shrink-0 text-emerald-400';
+        statusIcon.innerHTML = `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" /></svg>`;
+      } else if (type === 'error') {
+        statusBanner.classList.add('bg-rose-950/40', 'border-rose-500/40', 'text-rose-200');
+        statusIcon.className = 'shrink-0 text-rose-400';
+        statusIcon.innerHTML = `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>`;
+      } else if (type === 'loading') {
+        statusBanner.classList.add('bg-slate-900', 'border-sky-500/30', 'text-sky-200');
+        statusIcon.className = 'shrink-0 text-sky-400';
+        statusIcon.innerHTML = `<svg class="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg>`;
+      } else {
+        statusBanner.classList.add('bg-slate-900', 'border-slate-800', 'text-slate-300');
+        statusIcon.className = 'shrink-0 text-sky-400';
+        statusIcon.innerHTML = `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>`;
+      }
+    }
+
+    function updateServerConnectionBadge(status, text) {
+      const dotClass =
+        status === 'online'
+          ? 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse'
+          : 'w-2 h-2 rounded-full bg-amber-400';
+      serverDotMobile.className = dotClass;
+      serverDotDesktop.className = dotClass;
+      serverTextMobile.textContent = status === 'online' ? 'Online' : 'Cục bộ';
+      serverTextDesktop.textContent = text;
+      statServerDot.className =
+        status === 'online'
+          ? 'w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0'
+          : 'w-2.5 h-2.5 rounded-full bg-amber-400 shrink-0';
+      statServerStatus.textContent = status === 'online' ? 'Live Realtime' : 'Chế độ cục bộ';
+      statServerStatus.className =
+        status === 'online'
+          ? 'text-sm font-bold text-emerald-400 truncate'
+          : 'text-sm font-bold text-amber-400 truncate';
+    }
+
+    function formatDateTime(ts) {
+      if (!ts) return '---';
+      const d = new Date(ts);
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())} ${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+    }
+
+    function formatStorage(totalKB) {
+      if (totalKB >= 1024) {
+        return `${(totalKB / 1024).toFixed(2)} MB`;
+      }
+      return `${totalKB} KB`;
+    }
+
+    function generateFilename() {
+      const d = new Date();
+      const pad = (n) => String(n).padStart(2, '0');
+      return `IMG_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.jpg`;
+    }
+
+    function getDeviceSummary() {
+      const ua = navigator.userAgent || '';
+      let os = 'Desktop';
+      if (/iPhone|iPad|iPod/i.test(ua)) os = 'iOS';
+      else if (/Android/i.test(ua)) os = 'Android';
+      else if (/Windows/i.test(ua)) os = 'Windows';
+      else if (/Mac/i.test(ua)) os = 'macOS';
+      else if (/Linux/i.test(ua)) os = 'Linux';
+
+      let browser = 'Trình duyệt';
+      if (/Edg/i.test(ua)) browser = 'Edge';
+      else if (/Chrome/i.test(ua)) browser = 'Chrome';
+      else if (/Safari/i.test(ua)) browser = 'Safari';
+      else if (/Firefox/i.test(ua)) browser = 'Firefox';
+
+      return `${os} • ${browser}`;
+    }
+
+    function openConfirmModal(title, message, onConfirm) {
+      confirmTitle.textContent = title;
+      confirmMessage.textContent = message;
+      confirmCallback = onConfirm;
+      confirmModal.classList.remove('hidden');
+    }
+
+    function closeConfirmModal() {
+      confirmModal.classList.add('hidden');
+      confirmCallback = null;
+    }
+
+    // =========================================================================
+    // 4. ĐIỀU HƯỚNG TAB (#camera / #server)
+    // =========================================================================
+    function switchTab(tab, updateHash = true) {
+      activeTab = tab === 'server' ? 'server' : 'camera';
+
+      if (updateHash) {
+        const targetHash = `#${activeTab}`;
+        if (window.location.hash !== targetHash) {
+          window.location.hash = targetHash;
+        }
+      }
+
+      if (activeTab === 'camera') {
+        viewCamera.classList.remove('hidden');
+        viewServer.classList.add('hidden');
+        tabBtnCamera.className = 'flex-1 md:flex-none inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all bg-sky-500 text-slate-950 shadow-md shadow-sky-500/20';
+        tabBtnServer.className = 'flex-1 md:flex-none inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all text-slate-400 hover:text-white';
+
+        if (!hasAttemptedInitialCamera) {
+          hasAttemptedInitialCamera = true;
+          startCamera(autoCaptureEnabled);
+        }
+      } else {
+        viewCamera.classList.add('hidden');
+        viewServer.classList.remove('hidden');
+        navNewDot.classList.add('hidden');
+        tabBtnServer.className = 'flex-1 md:flex-none inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all bg-sky-500 text-slate-950 shadow-md shadow-sky-500/20';
+        tabBtnCamera.className = 'flex-1 md:flex-none inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all text-slate-400 hover:text-white';
+
+        // Kiểm tra khóa PIN nếu đang bật
+        if (serverPin && !isServerUnlocked) {
+          pinLockScreen.classList.remove('hidden');
+          serverDashboardContent.classList.add('hidden');
+          pinUnlockInput.value = '';
+          pinUnlockError.classList.add('hidden');
+          setTimeout(() => pinUnlockInput.focus(), 50);
+        } else {
+          pinLockScreen.classList.add('hidden');
+          serverDashboardContent.classList.remove('hidden');
+        }
+      }
+    }
+
+    // =========================================================================
+    // 5. KHỞI TẠO FIREBASE & ĐỒNG BỘ REALTIME
+    // =========================================================================
+    async function initFirebaseServer() {
+      try {
+        if (typeof __firebase_config === 'undefined') {
+          throw new Error('Không tìm thấy cấu hình Firebase');
+        }
+        const firebaseConfig = JSON.parse(__firebase_config);
+        const app = initializeApp(firebaseConfig);
+        auth = getAuth(app);
+        db = getFirestore(app);
+
+        // RULE 3: Đăng nhập trước mọi truy vấn Firestore
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          const cred = await signInWithCustomToken(auth, __initial_auth_token);
+          currentUser = cred.user;
+        } else {
+          const cred = await signInAnonymously(auth);
+          currentUser = cred.user;
+        }
+
+        useCloudStorage = true;
+        updateServerConnectionBadge('online', 'Máy chủ Firebase Live');
+        subscribeToPhotos();
+      } catch (err) {
+        console.warn('Chuyển sang chế độ lưu trữ cục bộ (Demo):', err);
+        useCloudStorage = false;
+        updateServerConnectionBadge('local', 'Chế độ cục bộ (Demo)');
+        handlePhotosUpdated([]);
+      } finally {
+        if (resolveServerReady) resolveServerReady();
+      }
+    }
+
+    function subscribeToPhotos() {
+      if (!db || !currentUser) return;
+      // RULE 1 & RULE 2: Đường dẫn chuẩn, truy vấn đơn giản không dùng orderBy/where phức tạp
+      const photosRef = collection(db, 'artifacts', appId, 'public', 'data', 'photos');
+      onSnapshot(
+        photosRef,
+        (snapshot) => {
+          const items = [];
+          snapshot.forEach((docSnap) => {
+            items.push({ id: docSnap.id, ...docSnap.data() });
+          });
+          handlePhotosUpdated(items);
+        },
+        (error) => {
+          console.error('Lỗi đồng bộ máy chủ:', error);
+          showToast('Lỗi đồng bộ dữ liệu thời gian thực.', 'error');
+        }
+      );
+    }
+
+    function handlePhotosUpdated(items) {
+      // Nếu có ảnh mới tăng lên khi đang ở tab Camera -> nháy chấm xanh trên tab Máy chủ
+      if (items.length > lastKnownPhotoCount && activeTab === 'camera' && lastKnownPhotoCount > 0) {
+        navNewDot.classList.remove('hidden');
+      }
+      lastKnownPhotoCount = items.length;
+      allPhotos = items;
+      navPhotoBadge.textContent = String(allPhotos.length);
+
+      updateServerStats();
+      applyFilterAndRender();
+    }
+
+    function updateServerStats() {
+      statTotalPhotos.textContent = String(allPhotos.length);
+      const totalKB = allPhotos.reduce((sum, p) => sum + (Number(p.sizeKB) || 0), 0);
+      statTotalStorage.textContent = formatStorage(totalKB);
+
+      if (allPhotos.length === 0) {
+        statLastReceived.textContent = 'Chưa có dữ liệu';
+      } else {
+        const latest = allPhotos.reduce((max, p) => ((p.createdAt || 0) > (max.createdAt || 0) ? p : max), allPhotos[0]);
+        statLastReceived.textContent = formatDateTime(latest.createdAt);
+      }
+    }
+
+    // =========================================================================
+    // 6. LOGIC CAMERA CLIENT (TỰ ĐỘNG CHỤP & NÉN ẢNH)
+    // =========================================================================
+    function updateMirrorUI() {
+      videoPreview.classList.toggle('mirror-video', isMirrored);
+      mirrorLabel.textContent = isMirrored ? 'Gương: Bật' : 'Gương: Tắt';
+    }
+
+    function updateAutoCaptureUI() {
+      autoCaptureLabel.textContent = autoCaptureEnabled ? 'Tự động chụp: Bật' : 'Tự động chụp: Tắt';
+      if (autoCaptureEnabled) {
+        btnAutoCapture.className = 'inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-sm font-medium transition';
+      } else {
+        btnAutoCapture.className = 'inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-400 text-sm font-medium transition';
+      }
+    }
+
+    function stopCameraStream() {
+      if (autoCaptureTimer) {
+        clearTimeout(autoCaptureTimer);
+        autoCaptureTimer = null;
+      }
+      if (mediaStream) {
+        mediaStream.getTracks().forEach((track) => track.stop());
+        mediaStream = null;
+      }
+      isCameraActive = false;
+      videoPreview.srcObject = null;
+      videoPreview.classList.add('hidden');
+      liveBadge.classList.add('hidden');
+      facingBadge.classList.add('hidden');
+      tapHintBadge.classList.add('hidden');
+      cameraOverlay.classList.remove('hidden');
+
+      btnCapture.disabled = true;
+      btnSwitchCamera.disabled = true;
+      btnMirror.disabled = true;
+      toggleCameraLabel.textContent = 'Bật camera';
+    }
+
+    function waitForVideoPlaying(videoEl) {
+      return new Promise((resolve) => {
+        const checkReady = () => {
+          if (videoEl.videoWidth > 0 && videoEl.readyState >= 2) {
+            videoEl.removeEventListener('playing', checkReady);
+            videoEl.removeEventListener('loadeddata', checkReady);
+            resolve();
+          }
+        };
+        if (videoEl.videoWidth > 0 && !videoEl.paused && videoEl.readyState >= 2) {
+          resolve();
+          return;
+        }
+        videoEl.addEventListener('playing', checkReady);
+        videoEl.addEventListener('loadeddata', checkReady);
+      });
+    }
+
+    async function startCamera(triggerAutoCapture = autoCaptureEnabled) {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        overlayTitle.textContent = 'Trình duyệt không hỗ trợ Camera';
+        overlayDesc.textContent = 'Cần chạy trên kết nối bảo mật HTTPS hoặc localhost. Bạn vẫn có thể dùng nút "Tải ảnh từ thiết bị" bên dưới.';
+        setStatus('Trình duyệt không hỗ trợ API máy ảnh hoặc thiếu kết nối HTTPS.', 'error');
+        return;
+      }
+
+      stopCameraStream();
+      setStatus('Đang yêu cầu quyền truy cập máy ảnh...', 'loading');
+
+      try {
+        const constraints = {
+          video: {
+            facingMode: facingMode,
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
+          audio: false,
+        };
+
+        try {
+          mediaStream = await navigator.mediaDevices.getUserMedia(constraints);
+        } catch (innerErr) {
+          if (innerErr.name === 'OverconstrainedError' || innerErr.name === 'NotFoundError') {
+            mediaStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+          } else {
+            throw innerErr;
+          }
+        }
+
+        videoPreview.srcObject = mediaStream;
+        isMirrored = facingMode === 'user';
+        updateMirrorUI();
+        facingBadge.textContent = facingMode === 'user' ? 'Camera trước' : 'Camera sau';
+
+        const playingPromise = waitForVideoPlaying(videoPreview);
+        await videoPreview.play();
+        await playingPromise;
+
+        isCameraActive = true;
+        videoPreview.classList.remove('hidden');
+        liveBadge.classList.remove('hidden');
+        facingBadge.classList.remove('hidden');
+        tapHintBadge.classList.remove('hidden');
+        cameraOverlay.classList.add('hidden');
+
+        btnCapture.disabled = false;
+        btnSwitchCamera.disabled = false;
+        btnMirror.disabled = false;
+        toggleCameraLabel.textContent = 'Tắt camera';
+
+        if (triggerAutoCapture) {
+          setStatus('Máy ảnh đã sẵn sàng! Đang cân bằng sáng và tự động chụp ngay...', 'loading');
+          // Chờ 600ms để cảm biến cân bằng sáng, tránh ảnh bị đen
+          autoCaptureTimer = setTimeout(async () => {
+            autoCaptureTimer = null;
+            if (isCameraActive && videoPreview.videoWidth > 0 && !isUploading) {
+              await captureAndSend(true);
+            }
+          }, 600);
+        } else {
+          setStatus('Máy ảnh đã sẵn sàng! Chạm vào khung hình hoặc nhấn "Chụp thêm ảnh".', 'success');
+        }
+      } catch (err) {
+        console.error('Lỗi truy cập camera:', err);
+        stopCameraStream();
+
+        if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
+          overlayTitle.textContent = 'Quyền máy ảnh bị từ chối';
+          overlayDesc.textContent = 'Vui lòng cấp lại quyền Camera trong cài đặt trình duyệt rồi nhấn "Cho phép máy ảnh & Chụp ngay".';
+          setStatus('Bạn đã từ chối quyền máy ảnh.', 'error');
+        } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {
+          overlayTitle.textContent = 'Không tìm thấy máy ảnh';
+          overlayDesc.textContent = 'Thiết bị không có webcam khả dụng. Hãy dùng nút "Tải ảnh từ thiết bị" để gửi ảnh lên máy chủ.';
+          setStatus('Không tìm thấy thiết bị máy ảnh nào.', 'error');
+        } else if (err.name === 'NotReadableError') {
+          overlayTitle.textContent = 'Máy ảnh đang bận';
+          overlayDesc.textContent = 'Một ứng dụng khác đang sử dụng máy ảnh. Hãy đóng ứng dụng đó và thử lại.';
+          setStatus('Máy ảnh đang được ứng dụng khác sử dụng.', 'error');
+        } else {
+          overlayTitle.textContent = 'Không thể mở máy ảnh';
+          overlayDesc.textContent = err.message || 'Đã xảy ra lỗi không xác định khi khởi động camera.';
+          setStatus(`Lỗi mở máy ảnh: ${err.message}`, 'error');
+        }
+      }
+    }
+
+    function compressAndExportImage(sourceEl, srcW, srcH, flipHorizontal = false) {
+      const maxWidth = 960;
+      let targetW = srcW;
+      let targetH = srcH;
+      if (targetW > maxWidth) {
+        const ratio = maxWidth / targetW;
+        targetW = maxWidth;
+        targetH = Math.round(targetH * ratio);
+      }
+
+      captureCanvas.width = targetW;
+      captureCanvas.height = targetH;
+      const ctx = captureCanvas.getContext('2d');
+      ctx.save();
+      if (flipHorizontal) {
+        ctx.translate(targetW, 0);
+        ctx.scale(-1, 1);
+      }
+      ctx.drawImage(sourceEl, 0, 0, targetW, targetH);
+      ctx.restore();
+
+      // Nén tối ưu JPEG 0.78 để luôn dưới giới hạn 1MB của Firestore
+      const dataUrl = captureCanvas.toDataURL('image/jpeg', 0.78);
+      const base64Length = dataUrl.length - (dataUrl.indexOf(',') + 1);
+      const sizeKB = Math.max(1, Math.round((base64Length * 3) / 4 / 1024));
+
+      return { dataUrl, width: targetW, height: targetH, sizeKB };
+    }
+
+    async function savePhotoToServer(photoData, cameraLabel) {
+      if (isUploading) return;
+      isUploading = true;
+      btnCapture.disabled = true;
+      captureBtnText.textContent = 'Đang gửi lên máy chủ...';
+      setStatus('Đang gửi ảnh lên máy chủ...', 'loading');
+
+      try {
+        await serverReadyPromise;
+
+        const filename = generateFilename();
+        const record = {
+          filename,
+          dataUrl: photoData.dataUrl,
+          width: photoData.width,
+          height: photoData.height,
+          sizeKB: photoData.sizeKB,
+          cameraType: cameraLabel,
+          deviceInfo: getDeviceSummary(),
+          createdAt: Date.now(),
+        };
+
+        if (useCloudStorage && currentUser) {
+          const photosRef = collection(db, 'artifacts', appId, 'public', 'data', 'photos');
+          await addDoc(photosRef, record);
+        } else {
+          record.id = 'local-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
+          localPhotos.unshift(record);
+          handlePhotosUpdated([...localPhotos]);
+        }
+
+        setStatus(`Đã gửi ảnh "${filename}" (${photoData.sizeKB} KB) lên máy chủ thành công!`, 'success');
+        showToast(`Đã lưu ${filename} lên máy chủ (${photoData.sizeKB} KB)`, 'success');
+      } catch (err) {
+        console.error('Lỗi lưu ảnh:', err);
+        setStatus(`Gửi ảnh thất bại: ${err.message || 'Lỗi kết nối máy chủ'}`, 'error');
+        showToast('Gửi ảnh lên máy chủ thất bại!', 'error');
+      } finally {
+        isUploading = false;
+        captureBtnText.textContent = 'Chụp thêm ảnh';
+        if (isCameraActive) btnCapture.disabled = false;
+      }
+    }
+
+    async function captureAndSend(isAuto = false) {
+      if (!isCameraActive || videoPreview.videoWidth === 0 || isUploading) return;
+
+      // Hiệu ứng chớp flash nhẹ
+      flashOverlay.classList.remove('flash-active');
+      void flashOverlay.offsetWidth;
+      flashOverlay.classList.add('flash-active');
+
+      const compressed = compressAndExportImage(
+        videoPreview,
+        videoPreview.videoWidth,
+        videoPreview.videoHeight,
+        isMirrored
+      );
+
+      const camLabel = `${facingMode === 'user' ? 'Camera trước' : 'Camera sau'}${isAuto ? ' (Tự động)' : ''}`;
+      await savePhotoToServer(compressed, camLabel);
+    }
+
+    function handleFallbackFileChange(e) {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      if (!file.type.startsWith('image/')) {
+        showToast('Vui lòng chọn tệp hình ảnh hợp lệ.', 'error');
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = async () => {
+          const compressed = compressAndExportImage(img, img.naturalWidth, img.naturalHeight, false);
+          await savePhotoToServer(compressed, 'Tải từ thiết bị');
+          fileFallbackInput.value = '';
+        };
+        img.onerror = () => showToast('Không thể đọc tệp ảnh này.', 'error');
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    // =========================================================================
+    // 7. LOGIC MÁY CHỦ XEM ẢNH (FILTER, RENDER, BULK, LIGHTBOX, DELETE)
+    // =========================================================================
+    function applyFilterAndRender() {
+      const queryText = searchInput.value.trim().toLowerCase();
+      const sortOrder = sortSelect.value;
+
+      let list = [...allPhotos];
+      if (queryText) {
+        list = list.filter((p) => {
+          const hay = `${p.filename || ''} ${p.deviceInfo || ''} ${p.cameraType || ''} ${formatDateTime(p.createdAt)}`.toLowerCase();
+          return hay.includes(queryText);
+        });
+      }
+
+      list.sort((a, b) => {
+        const ta = a.createdAt || 0;
+        const tb = b.createdAt || 0;
+        return sortOrder === 'oldest' ? ta - tb : tb - ta;
+      });
+
+      filteredPhotos = list;
+      renderGalleryGrid();
+    }
+
+    function renderGalleryGrid() {
+      galleryLoading.classList.add('hidden');
+
+      if (filteredPhotos.length === 0) {
+        galleryGrid.classList.add('hidden');
+        galleryEmpty.classList.remove('hidden');
+        galleryEmpty.classList.add('flex');
+        if (allPhotos.length > 0 && searchInput.value.trim()) {
+          galleryEmptyTitle.textContent = 'Không tìm thấy ảnh phù hợp';
+          galleryEmptyDesc.textContent = 'Thử xóa từ khóa tìm kiếm để xem toàn bộ ảnh trên máy chủ.';
+        } else {
+          galleryEmptyTitle.textContent = 'Chưa có ảnh nào trên máy chủ';
+          galleryEmptyDesc.textContent = 'Chuyển sang tab "Chụp Ảnh (Client)" để tự động chụp và gửi ảnh lên máy chủ theo thời gian thực.';
+        }
+        return;
+      }
+
+      galleryEmpty.classList.add('hidden');
+      galleryEmpty.classList.remove('flex');
+      galleryGrid.classList.remove('hidden');
+      galleryGrid.innerHTML = '';
+
+      filteredPhotos.forEach((photo, idx) => {
+        const isSelected = selectedIds.has(photo.id);
+        const card = document.createElement('div');
+        card.className = `group bg-slate-900 border ${isSelected ? 'border-sky-500 ring-2 ring-sky-500/30' : 'border-slate-800 hover:border-slate-700'} rounded-2xl overflow-hidden flex flex-col transition-all shadow-lg`;
+
+        card.innerHTML = `
+          <div class="relative aspect-[4/3] bg-slate-950 overflow-hidden cursor-pointer photo-thumb">
+            <img src="${photo.dataUrl}" alt="${photo.filename || 'photo'}" loading="lazy" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+            ${
+              isSelectMode
+                ? `<div class="absolute top-2.5 left-2.5 z-10 w-6 h-6 rounded-lg border-2 flex items-center justify-center ${
+                    isSelected ? 'bg-sky-500 border-sky-400 text-slate-950' : 'bg-slate-950/70 border-slate-400 text-transparent'
+                  }">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" /></svg>
+                  </div>`
+                : ''
+            }
+            <div class="absolute bottom-2 right-2 px-2 py-0.5 rounded-md bg-slate-950/80 backdrop-blur-sm text-[11px] font-semibold text-sky-300 border border-slate-700/60">
+              ${photo.sizeKB || '?'} KB
+            </div>
+          </div>
+
+          <div class="p-3.5 flex-1 flex flex-col justify-between gap-2.5">
+            <div class="space-y-1">
+              <p class="text-xs font-bold text-white truncate" title="${photo.filename || ''}">${photo.filename || 'photo.jpg'}</p>
+              <p class="text-[11px] text-slate-400 flex items-center gap-1.5">
+                <svg class="w-3.5 h-3.5 text-slate-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                <span class="truncate">${formatDateTime(photo.createdAt)}</span>
+              </p>
+              <div class="flex flex-wrap items-center gap-1.5 pt-0.5 text-[10px] text-slate-400">
+                <span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">${photo.width || 0}×${photo.height || 0}</span>
+                <span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 truncate max-w-[140px]">${photo.deviceInfo || 'Thiết bị'}</span>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-1.5 pt-2 border-t border-slate-800/80">
+              <button type="button" class="btn-card-view flex-1 py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition">Xem</button>
+              <button type="button" class="btn-card-download py-1.5 px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 text-xs font-medium transition" title="Tải về (.jpg)">Tải</button>
+              <button type="button" class="btn-card-delete py-1.5 px-2.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 text-xs font-medium transition" title="Xóa ảnh">Xóa</button>
+            </div>
+          </div>
+        `;
+
+        // Sự kiện click vào ảnh
+        card.querySelector('.photo-thumb').addEventListener('click', () => {
+          if (isSelectMode) {
+            togglePhotoSelection(photo.id);
+          } else {
+            openLightbox(idx);
+          }
+        });
+
+        card.querySelector('.btn-card-view').addEventListener('click', () => openLightbox(idx));
+        card.querySelector('.btn-card-download').addEventListener('click', () => downloadPhoto(photo));
+        card.querySelector('.btn-card-delete').addEventListener('click', () => {
+          openConfirmModal(
+            'Xóa ảnh khỏi máy chủ?',
+            `Bạn có chắc muốn xóa vĩnh viễn ảnh "${photo.filename}" khỏi máy chủ không?`,
+            () => deletePhotosByIds([photo.id])
+          );
+        });
+
+        galleryGrid.appendChild(card);
+      });
+
+      updateBulkBarUI();
+    }
+
+    function togglePhotoSelection(id) {
+      if (selectedIds.has(id)) selectedIds.delete(id);
+      else selectedIds.add(id);
+      renderGalleryGrid();
+    }
+
+    function updateBulkBarUI() {
+      selectedCountText.textContent = String(selectedIds.size);
+      btnDownloadSelected.disabled = selectedIds.size === 0;
+      btnDeleteSelectedPrompt.disabled = selectedIds.size === 0;
+    }
+
+    function downloadPhoto(photo) {
+      if (!photo?.dataUrl) return;
+      const a = document.createElement('a');
+      a.href = photo.dataUrl;
+      a.download = photo.filename || 'camera-server-photo.jpg';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    }
+
+    async function deletePhotosByIds(ids) {
+      if (!ids || ids.length === 0) return;
+      try {
+        if (useCloudStorage && currentUser) {
+          await Promise.all(
+            ids.map((id) => deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'photos', id)))
+          );
+        } else {
+          const idSet = new Set(ids);
+          localPhotos = localPhotos.filter((p) => !idSet.has(p.id));
+          handlePhotosUpdated([...localPhotos]);
+        }
+
+        ids.forEach((id) => selectedIds.delete(id));
+        updateBulkBarUI();
+        showToast(`Đã xóa ${ids.length} ảnh khỏi máy chủ.`, 'success');
+      } catch (err) {
+        console.error('Lỗi xóa ảnh:', err);
+        showToast('Xóa ảnh thất bại. Vui lòng thử lại.', 'error');
+      }
+    }
+
+    // Lightbox Controls
+    function openLightbox(index) {
+      if (index < 0 || index >= filteredPhotos.length) return;
+      currentLightboxIndex = index;
+      const photo = filteredPhotos[index];
+
+      modalFilename.textContent = photo.filename || 'photo.jpg';
+      modalTimestamp.textContent = formatDateTime(photo.createdAt);
+      modalImage.src = photo.dataUrl;
+      modalRes.textContent = `${photo.width || 0} × ${photo.height || 0} px`;
+      modalSize.textContent = `${photo.sizeKB || 0} KB`;
+      modalCamera.textContent = photo.cameraType || 'Camera';
+      modalDevice.textContent = photo.deviceInfo || 'Không rõ';
+
+      btnPrevPhoto.classList.toggle('hidden', filteredPhotos.length <= 1);
+      btnNextPhoto.classList.toggle('hidden', filteredPhotos.length <= 1);
+      lightboxModal.classList.remove('hidden');
+    }
+
+    function closeLightbox() {
+      lightboxModal.classList.add('hidden');
+      currentLightboxIndex = -1;
+    }
+
+    // =========================================================================
+    // 8. KHÓA PIN 4 SỐ BẢO VỆ TRANG MÁY CHỦ
+    // =========================================================================
+    function updatePinButtonUI() {
+      if (serverPin) {
+        pinBtnLabel.textContent = 'Khóa PIN: Bật';
+        btnPinSettings.className = 'inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-xs sm:text-sm font-medium transition';
+      } else {
+        pinBtnLabel.textContent = 'Khóa PIN: Tắt';
+        btnPinSettings.className = 'inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs sm:text-sm font-medium transition';
+      }
+    }
+
+    // =========================================================================
+    // 9. GẮN SỰ KIỆN & KHỞI CHẠY
+    // =========================================================================
+    tabBtnCamera.addEventListener('click', () => switchTab('camera'));
+    tabBtnServer.addEventListener('click', () => switchTab('server'));
+    btnGoToServerQuick.addEventListener('click', () => switchTab('server'));
+
+    window.addEventListener('hashchange', () => {
+      const h = window.location.hash.replace('#', '');
+      if (h === 'server' || h === 'camera') {
+        if (h === 'server' && serverPin) isServerUnlocked = false;
+        switchTab(h, false);
+      }
+    });
+
+    // Camera Events
+    btnRequestCamera.addEventListener('click', () => startCamera(true));
+    btnAutoCapture.addEventListener('click', () => {
+      autoCaptureEnabled = !autoCaptureEnabled;
+      updateAutoCaptureUI();
+      showToast(autoCaptureEnabled ? 'Đã bật chế độ tự động chụp.' : 'Đã tắt chế độ tự động chụp.', 'info');
+    });
+
+    btnToggleCamera.addEventListener('click', () => {
+      if (isCameraActive) {
+        stopCameraStream();
+        overlayTitle.textContent = 'Máy ảnh đang tắt';
+        overlayDesc.textContent = 'Nhấn nút bên dưới để bật lại máy ảnh và tự động chụp.';
+        setStatus('Máy ảnh đã được tắt.', 'info');
+      } else {
+        startCamera(autoCaptureEnabled);
+      }
+    });
+
+    btnSwitchCamera.addEventListener('click', () => {
+      facingMode = facingMode === 'user' ? 'environment' : 'user';
+      startCamera(autoCaptureEnabled);
+    });
+
+    btnMirror.addEventListener('click', () => {
+      isMirrored = !isMirrored;
+      updateMirrorUI();
+    });
+
+    btnCapture.addEventListener('click', () => captureAndSend(false));
+    videoPreview.addEventListener('click', () => captureAndSend(false));
+    fileFallbackInput.addEventListener('change', handleFallbackFileChange);
+
+    // Server Dashboard Events
+    searchInput.addEventListener('input', applyFilterAndRender);
+    sortSelect.addEventListener('change', applyFilterAndRender);
+
+    btnRefreshSync.addEventListener('click', () => {
+      applyFilterAndRender();
+      showToast('Đã đồng bộ dữ liệu mới nhất từ máy chủ.', 'info');
+    });
+
+    btnToggleSelectMode.addEventListener('click', () => {
+      isSelectMode = !isSelectMode;
+      selectedIds.clear();
+      selectModeLabel.textContent = isSelectMode ? 'Thoát chọn' : 'Chọn nhiều';
+      bulkActionBar.classList.toggle('hidden', !isSelectMode);
+      renderGalleryGrid();
+    });
+
+    btnSelectAllVisible.addEventListener('click', () => {
+      filteredPhotos.forEach((p) => selectedIds.add(p.id));
+      renderGalleryGrid();
+    });
+
+    btnDeselectAll.addEventListener('click', () => {
+      selectedIds.clear();
+      renderGalleryGrid();
+    });
+
+    btnDownloadSelected.addEventListener('click', () => {
+      const toDownload = filteredPhotos.filter((p) => selectedIds.has(p.id));
+      toDownload.forEach((photo, i) => {
+        setTimeout(() => downloadPhoto(photo), i * 220);
+      });
+      showToast(`Đang tải xuống ${toDownload.length} ảnh...`, 'success');
+    });
+
+    btnDeleteSelectedPrompt.addEventListener('click', () => {
+      const ids = Array.from(selectedIds);
+      if (ids.length === 0) return;
+      openConfirmModal(
+        `Xóa ${ids.length} ảnh đã chọn?`,
+        `Bạn có chắc muốn xóa vĩnh viễn ${ids.length} ảnh đang chọn khỏi máy chủ không?`,
+        () => deletePhotosByIds(ids)
+      );
+    });
+
+    btnDeleteAllPrompt.addEventListener('click', () => {
+      if (allPhotos.length === 0) {
+        showToast('Máy chủ hiện không có ảnh nào để xóa.', 'info');
+        return;
+      }
+      openConfirmModal(
+        'Xóa toàn bộ ảnh trên máy chủ?',
+        `Tất cả ${allPhotos.length} ảnh trên máy chủ sẽ bị xóa vĩnh viễn và không thể khôi phục.`,
+        () => deletePhotosByIds(allPhotos.map((p) => p.id))
+      );
+    });
+
+    // Lightbox Events
+    btnCloseModal.addEventListener('click', closeLightbox);
+    lightboxModal.addEventListener('click', (e) => {
+      if (e.target === lightboxModal) closeLightbox();
+    });
+    btnPrevPhoto.addEventListener('click', () => {
+      if (filteredPhotos.length <= 1) return;
+      const prevIdx = (currentLightboxIndex - 1 + filteredPhotos.length) % filteredPhotos.length;
+      openLightbox(prevIdx);
+    });
+    btnNextPhoto.addEventListener('click', () => {
+      if (filteredPhotos.length <= 1) return;
+      const nextIdx = (currentLightboxIndex + 1) % filteredPhotos.length;
+      openLightbox(nextIdx);
+    });
+    btnModalDownload.addEventListener('click', () => {
+      if (currentLightboxIndex >= 0 && filteredPhotos[currentLightboxIndex]) {
+        downloadPhoto(filteredPhotos[currentLightboxIndex]);
+      }
+    });
+    btnModalDelete.addEventListener('click', () => {
+      if (currentLightboxIndex < 0 || !filteredPhotos[currentLightboxIndex]) return;
+      const photo = filteredPhotos[currentLightboxIndex];
+      openConfirmModal(
+        'Xóa ảnh khỏi máy chủ?',
+        `Bạn có chắc muốn xóa vĩnh viễn ảnh "${photo.filename}" không?`,
+        async () => {
+          closeLightbox();
+          await deletePhotosByIds([photo.id]);
+        }
+      );
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (lightboxModal.classList.contains('hidden')) return;
+      if (e.key === 'Escape') closeLightbox();
+      if (e.key === 'ArrowLeft') btnPrevPhoto.click();
+      if (e.key === 'ArrowRight') btnNextPhoto.click();
+    });
+
+    // Confirm Modal Events
+    btnConfirmCancel.addEventListener('click', closeConfirmModal);
+    btnConfirmOk.addEventListener('click', async () => {
+      const cb = confirmCallback;
+      closeConfirmModal();
+      if (cb) await cb();
+    });
+
+    // PIN Modal Events
+    btnPinSettings.addEventListener('click', () => {
+      pinSetupInput.value = '';
+      pinSetupError.classList.add('hidden');
+      btnDisablePin.classList.toggle('hidden', !serverPin);
+      pinSettingsModal.classList.remove('hidden');
+      setTimeout(() => pinSetupInput.focus(), 50);
+    });
+
+    btnClosePinModal.addEventListener('click', () => pinSettingsModal.classList.add('hidden'));
+
+    btnSavePin.addEventListener('click', () => {
+      const val = pinSetupInput.value.trim();
+      if (!/^\d{4}$/.test(val)) {
+        pinSetupError.classList.remove('hidden');
+        return;
+      }
+      serverPin = val;
+      isServerUnlocked = true;
+      updatePinButtonUI();
+      pinSettingsModal.classList.add('hidden');
+      showToast('Đã bật khóa PIN 4 số cho trang Máy Chủ.', 'success');
+    });
+
+    btnDisablePin.addEventListener('click', () => {
+      serverPin = null;
+      isServerUnlocked = true;
+      updatePinButtonUI();
+      pinSettingsModal.classList.add('hidden');
+      showToast('Đã tắt khóa PIN bảo vệ.', 'info');
+    });
+
+    btnUnlockServer.addEventListener('click', () => {
+      if (pinUnlockInput.value.trim() === serverPin) {
+        isServerUnlocked = true;
+        pinLockScreen.classList.add('hidden');
+        serverDashboardContent.classList.remove('hidden');
+        pinUnlockError.classList.add('hidden');
+        showToast('Đã mở khóa Máy Chủ.', 'success');
+      } else {
+        pinUnlockError.classList.remove('hidden');
+        pinUnlockInput.value = '';
+        pinUnlockInput.focus();
+      }
+    });
+
+    pinUnlockInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') btnUnlockServer.click();
+    });
+
+    // Khởi chạy ứng dụng
+    window.addEventListener('DOMContentLoaded', () => {
+      initFirebaseServer();
+      const initialHash = window.location.hash.replace('#', '');
+      switchTab(initialHash === 'server' ? 'server' : 'camera', false);
+    });
+  </script>
+</body>
+</html>
